@@ -37,36 +37,46 @@ def _valid_walkable(grid, position, walkable):
 
 
 def _ensure_patrol_route(npc, grid, walkable, radius):
-    """Keep an NPC-specific route, generating a small loop around its home once."""
+    """Return currently walkable waypoints without mutating the configured route."""
     configured_route = list(getattr(npc, "patrol_route", ()) or ())
     route = [
         tuple(point) for point in configured_route
         if isinstance(point, (tuple, list)) and len(point) == 2
         and _valid_walkable(grid, tuple(point), walkable)
     ]
+
     if not route:
-        home_x, home_y = _home_position(npc)
-        offsets = (
-            (-radius, -radius), (0, -radius), (radius, -radius),
-            (radius, 0), (radius, radius), (0, radius),
-            (-radius, radius), (-radius, 0),
-        )
+        generated_route = getattr(npc, "ai_generated_patrol_route", None)
+        if generated_route is None:
+            home_x, home_y = _home_position(npc)
+            offsets = (
+                (-radius, -radius), (0, -radius), (radius, -radius),
+                (radius, 0), (radius, radius), (0, radius),
+                (-radius, radius), (-radius, 0),
+            )
+            generated_route = [
+                (home_x + dx, home_y + dy)
+                for dx, dy in offsets
+                if _valid_walkable(grid, (home_x + dx, home_y + dy), walkable)
+            ]
+            if not generated_route and _valid_walkable(
+                grid, (home_x, home_y), walkable,
+            ):
+                generated_route = [(home_x, home_y)]
+            npc.ai_generated_patrol_route = tuple(generated_route) or None
+
         route = [
-            (home_x + dx, home_y + dy)
-            for dx, dy in offsets
-            if _valid_walkable(grid, (home_x + dx, home_y + dy), walkable)
+            tuple(point) for point in (generated_route or ())
+            if isinstance(point, (tuple, list)) and len(point) == 2
+            and _valid_walkable(grid, tuple(point), walkable)
         ]
-        if not route and _valid_walkable(grid, (home_x, home_y), walkable):
-            route = [(home_x, home_y)]
-        npc.patrol_route = route
+
     if route:
-        npc.patrol_route = route
         index = int(getattr(npc, "ai_patrol_index", 0)) % len(route)
         npc.ai_patrol_index = index
     else:
         npc.ai_patrol_index = 0
     return route
-
 
 def _patrol_action(npc, grid, occupied, *, walkable, bfs_step, patrol_radius, tick=None):
     npc.ai_returning_home = False
