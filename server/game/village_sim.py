@@ -17,7 +17,7 @@ from entities import spawn
 from mechanics import has_los, walkable
 from ai.controller import decide_npc_action, perceive_target
 from ai.needs import update_energy
-from ai.states import FLEE, IDLE, PATROL, REST, RETURN
+from ai.states import FLEE, IDLE, PATROL, REST, RETURN, WORK
 from village_constants import (
     DAY_LENGTH_TICKS, TICKS_PER_GAME_MINUTE, START_MINUTES, PHASES,
     PHASE_LABELS, PHASE_MESSAGES, PROFESSION_NAMES, PROFESSION_TASKS,
