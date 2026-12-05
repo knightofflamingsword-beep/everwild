@@ -460,9 +460,16 @@ def decide_npc_action(
             walkable=walkable,
         )
     if wildlife_profile is not None:
+        # alarm_radius belongs to the social-alarm broadcaster, not the
+        # per-animal decision function. Keep profile metadata out of kwargs.
+        decision_profile = {
+            key: wildlife_profile[key]
+            for key in ("flee_radius", "flee_ticks", "graze_ticks", "forage_radius")
+            if key in wildlife_profile
+        }
         return decide_wildlife_action(
             npc, visible_target, grid, occupied, tick,
-            **wildlife_profile, forage_tiles=forage_tiles,
+            **decision_profile, forage_tiles=forage_tiles,
             walkable=walkable, bfs_step=bfs_step,
         )
     if villager_context is not None:
