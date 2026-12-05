@@ -472,7 +472,7 @@ def test_single_player_combat_uses_shared_hostile_controller():
 
 def _provoked_resting_villager_state(player_position, attacked_position):
     villager = Entity(
-        2, 3, "v", "Житель", 12, 2, verb="бьёт", kind="peaceful",
+        2, 3, "v", "Житель", 12, (2, 2), verb="бьёт", kind="peaceful",
     )
     villager.ai_state = "rest"
     attacked = Entity(
