@@ -740,7 +740,11 @@ class GameServer:
             s.say('Рядом нет объектов или существ для взаимодействия.')
             return
         index = msg.get('index', 0)
-        target = near[index] if isinstance(index, int) and 0 <= index < len(near) else near[0]
+        if isinstance(index, bool) or not isinstance(index, int):
+            index = 0
+        if not 0 <= index < len(near):
+            index = 0
+        target = near[index]
         job = getattr(target, 'profession', None)
         if target.kind == 'chest':
             open_chest(s.view, target)
