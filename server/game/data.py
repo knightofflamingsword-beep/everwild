@@ -11,7 +11,7 @@ ITEMS = {
                  use_text='Ты съедаешь мясо: +5 HP.',
                  empty_text='Мяса нет.'),
     'hay': dict(name='Сено', kind='material', price=5, shop_tier=0,
-                desc='Корм для кур, коров и овец. Одной порции хватает на один цикл продукции.'),
+                desc='Корм для коров и овец. Одной порции хватает на один цикл продукции.'),
     'hide': dict(name='Шкура', kind='material',
                  desc='Трофей охоты. Можно продать торговцу.'),
     'egg': dict(name='Яйцо', kind='consumable', heal=2,
