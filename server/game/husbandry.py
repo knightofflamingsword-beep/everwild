@@ -6,6 +6,22 @@ from entities import spawn
 
 LIVESTOCK_FEED_ID = 'hay'
 
+def _feed_item_id(animal):
+    """Return the feed configured for this species, with legacy hay fallback."""
+    cfg = LIVESTOCK.get(getattr(animal, 'livestock_type', None), {})
+    return cfg.get('feed_item', LIVESTOCK_FEED_ID)
+
+
+def _missing_feed_message(feed_item):
+    if feed_item == 'hay':
+        return 'Нет сена. Его можно купить в лавке.'
+    if feed_item == 'wheat':
+        return 'Нет пшеницы. Вырасти её на поле.'
+    name = ITEMS.get(feed_item, {}).get('name', feed_item)
+    return f'Нет корма: {name.lower()}.'
+
+
+
 
 def owned_livestock(state, *, account=None):
     """Возвращает домашних животных текущего игрока на поверхности.
@@ -140,15 +156,16 @@ def buy_livestock(state, livestock_id, *, other_players=(), account=None):
 
 
 def feed_livestock(state, animal):
-    """Кормит одно животное сеном; запускает один цикл производства."""
+    """Кормит одно животное его видовым кормом и запускает цикл продукции."""
     if animal not in state['world'].entities or animal.kind != 'livestock':
         return 'Это животное не принадлежит твоей ферме.'
     if animal.product_ready:
         return 'Сначала забери готовую продукцию.'
     if animal.fed:
         return 'Животное уже накормлено.'
-    if not state['player'].inventory.remove(LIVESTOCK_FEED_ID, 1):
-        return 'Нет сена. Его можно купить в лавке.'
+    feed_item = _feed_item_id(animal)
+    if not state['player'].inventory.remove(feed_item, 1):
+        return _missing_feed_message(feed_item)
     animal.fed = True
     animal.product_progress = 0
     cfg = LIVESTOCK[animal.livestock_type]
@@ -156,21 +173,36 @@ def feed_livestock(state, animal):
 
 
 def feed_all_livestock(state, *, account=None):
-    """Кормит всех голодных животных, пока хватает сена."""
+    """Кормит каждое доступное животное его собственным видом корма."""
     animals = [animal for animal in owned_livestock(state, account=account)
                if not animal.fed and not animal.product_ready]
     fed = 0
+    missing = set()
     for animal in animals:
-        if not state['player'].inventory.remove(LIVESTOCK_FEED_ID, 1):
-            break
+        feed_item = _feed_item_id(animal)
+        if not state['player'].inventory.remove(feed_item, 1):
+            missing.add(feed_item)
+            continue
         animal.fed = True
         animal.product_progress = 0
         fed += 1
-    if fed:
-        return f'Накормлено животных: {fed}.'
     if not animals:
         return 'Нет голодных животных.'
-    return 'Нет сена. Его можно купить в лавке.'
+    if fed:
+        if missing:
+            names = ', '.join(
+                ITEMS.get(item, {}).get('name', item).lower()
+                for item in sorted(missing)
+            )
+            return f'Накормлено животных: {fed}. Не хватает корма: {names}.'
+        return f'Накормлено животных: {fed}.'
+    if len(missing) == 1:
+        return _missing_feed_message(next(iter(missing)))
+    names = ', '.join(
+        ITEMS.get(item, {}).get('name', item).lower()
+        for item in sorted(missing)
+    )
+    return f'Не хватает корма: {names}.'
 
 
 def collect_livestock(state, animal):
@@ -182,7 +214,8 @@ def collect_livestock(state, animal):
         if animal.fed:
             remaining = max(0, cfg['product_ticks'] - animal.product_progress)
             return f'Продукция ещё готовится: осталось {remaining} тиков.'
-        return 'Животное голодно. Сначала дай ему сена.'
+        feed_name = ITEMS.get(_feed_item_id(animal), {}).get('name', 'корм').lower()
+        return f'Животное голодно. Сначала покорми его: {feed_name}.'
     cfg = LIVESTOCK[animal.livestock_type]
     amount = RNG.randint(*cfg['yield_range'])
     state['player'].inventory.add(cfg['product'], amount)
@@ -246,4 +279,5 @@ def livestock_status(animal):
         return f'Готово: {ITEMS[cfg["product"]]["name"]}'
     if animal.fed:
         return f'Производство: {animal.product_progress}/{cfg["product_ticks"]}'
-    return 'Голодное — нужно сено'
+    feed_name = ITEMS.get(_feed_item_id(animal), {}).get('name', 'корм')
+    return f'Голодное — требуется: {feed_name.lower()}'
