@@ -55,6 +55,7 @@ class Entity:
         self.schedule_target = (x, y)
         self.current_task = None
         self.patrol_route = []
+        self.ai_generated_patrol_route = None
 
         # Состояние торгового каравана. Груз хранится в поселении и
         # разделяется с entity.cargo по ссылке, чтобы не было дублирования.
