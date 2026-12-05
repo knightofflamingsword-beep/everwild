@@ -58,6 +58,9 @@ def choose_wildlife_goal(*, threat_memory_valid, memory_confidence,
     candidates = []
     if threat_memory_valid:
         confidence = min(1.0, max(0.0, memory_confidence))
+        # A valid threat memory commits prey to fleeing for its species-defined
+        # memory window: the 70-point floor stays above every food/wander goal
+        # (whose maximum is 60). Confidence changes urgency, not the flee deadline.
         flee_score = 70.0 + 30.0 * confidence
         candidates.append(Goal(
             FLEE, flee_score, "escaping a remembered threat",
