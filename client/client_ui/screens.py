@@ -481,8 +481,16 @@ def livestock_screen(stdscr, state):
 
         stdscr.erase()
         put(stdscr, 1, 2, '=== Ферма: животные ===', curses.A_BOLD)
+        feed_ids = sorted({
+            cfg.get('feed_item', 'hay') for cfg in LIVESTOCK.values()
+        })
+        feed_summary = ' · '.join(
+            f'{ITEMS.get(item_id, {}).get("name", item_id)}: '
+            f'{player.inventory.count(item_id)}'
+            for item_id in feed_ids
+        )
         put(stdscr, 2, 2,
-            f'Золото: {player.gold}   Сено: {player.inventory.count("hay")}   '
+            f'Золото: {player.gold}   Корм: {feed_summary}   '
             f'Животные: {len(animals)}/{MAX_LIVESTOCK}')
 
         if not animals:
@@ -630,7 +638,9 @@ def _entity_info_screen(stdscr, state, entity):
             cfg = LIVESTOCK[entity.livestock_type]
             put(stdscr, 8, 2, f'Вид: {cfg["name"]}')
             put(stdscr, 9, 2, f'Состояние: {livestock_status(entity)}')
-            put(stdscr, 11, 2, '[f] Покормить сеном')
+            feed_name = ITEMS.get(cfg.get('feed_item', 'hay'), {}).get(
+                'name', 'корм').lower()
+            put(stdscr, 11, 2, f'[f] Покормить: {feed_name}')
             put(stdscr, 12, 2, '[Enter] Забрать готовую продукцию')
             put(stdscr, 13, 2, '[m] Открыть управление всей фермой')
         elif entity.kind == 'animal':
