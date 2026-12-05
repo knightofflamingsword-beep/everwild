@@ -931,7 +931,7 @@ def test_all_network_modal_screens_share_one_lifecycle(
     network_screens.state = state
     network_screens.refresh = lambda: events.append("refresh")
     network_screens.perform = (
-        lambda action, **payload: events.append(("perform", action, payload))
+        lambda command, **payload: events.append(("perform", command, payload))
     )
 
     def enter_screen(window, received_state):
