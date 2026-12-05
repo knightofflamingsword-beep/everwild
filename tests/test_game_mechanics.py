@@ -11,7 +11,8 @@ sys.path.insert(0, str(GAME_DIR))
 from config import GRASS  # noqa: E402
 from entities import Level, Player, spawn  # noqa: E402
 from husbandry import (  # noqa: E402
-    advance_livestock, buy_livestock, collect_livestock, feed_livestock,
+    advance_livestock, buy_livestock, collect_livestock, feed_all_livestock,
+    feed_livestock,
 )
 from inventory import Inventory  # noqa: E402
 from mechanics import hit  # noqa: E402
@@ -273,6 +274,44 @@ def test_feed_livestock_requires_hay_and_does_not_change_animal(player):
     before = (animal.fed, animal.product_progress)
     assert feed_livestock(state, animal).startswith("Нет сена.")
     assert (animal.fed, animal.product_progress) == before
+
+
+def test_chicken_uses_wheat_instead_of_hay_for_feed(player):
+    state = _farm_state(player)
+    chicken = spawn(12, 12, "h")
+    chicken.kind = "livestock"
+    chicken.livestock_type = "chicken"
+    state["world"].entities.append(chicken)
+
+    player.inventory.add("hay", 1)
+    assert feed_livestock(state, chicken).startswith("Нет пшеницы.")
+    assert player.inventory.count("hay") == 1
+    assert chicken.fed is False
+
+    player.inventory.add("wheat", 1)
+    assert feed_livestock(state, chicken).startswith("Курица накормлена.")
+    assert player.inventory.count("wheat") == 0
+    assert player.inventory.count("hay") == 1
+    assert chicken.fed is True
+
+
+def test_feed_all_uses_each_animal_species_feed(player):
+    state = _farm_state(player)
+    chicken = spawn(12, 12, "h")
+    chicken.kind = "livestock"
+    chicken.livestock_type = "chicken"
+    cow = spawn(13, 12, "c")
+    cow.kind = "livestock"
+    cow.livestock_type = "cow"
+    state["world"].entities.extend((chicken, cow))
+    player.inventory.add("wheat", 1)
+    player.inventory.add("hay", 1)
+
+    assert feed_all_livestock(state) == "Накормлено животных: 2."
+    assert chicken.fed is True
+    assert cow.fed is True
+    assert player.inventory.count("wheat") == 0
+    assert player.inventory.count("hay") == 0
 
 
 def test_livestock_tick_makes_product_ready_and_collection_resets(monkeypatch, player):
