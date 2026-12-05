@@ -7,7 +7,9 @@ GAME_DIR = SERVER_DIR / "game"
 sys.path.insert(0, str(SERVER_DIR))
 sys.path.insert(0, str(GAME_DIR))
 
-from ai.controller import decide_hostile_action, decide_npc_action  # noqa: E402
+from ai.controller import (  # noqa: E402
+    _ensure_patrol_route, decide_hostile_action, decide_npc_action,
+)
 from config import GRASS  # noqa: E402
 from mechanics import bfs_step, has_los, in_reach, walkable  # noqa: E402
 
@@ -20,6 +22,7 @@ class Actor:
         self.home = (x, y)
         self.home_pos = (x, y)
         self.patrol_route = []
+        self.ai_generated_patrol_route = None
         self.ai_patrol_index = 0
         self.ai_returning_home = False
         self.ai_last_seen_position = None
@@ -46,10 +49,10 @@ def test_hostile_without_target_patrols_around_its_own_home():
 
     assert decision.state == "patrol"
     assert decision.step is not None
-    assert guard.patrol_route
-    assert len(guard.patrol_route) >= 4
+    assert guard.ai_generated_patrol_route
+    assert len(guard.ai_generated_patrol_route) >= 4
     assert all(max(abs(x - 10), abs(y - 10)) == 3
-               for x, y in guard.patrol_route)
+               for x, y in guard.ai_generated_patrol_route)
 
 
 def test_npc_uses_its_configured_individual_patrol_route():
@@ -120,17 +123,23 @@ def test_npc_outside_its_leash_returns_even_without_recent_target():
     assert decision.step == (-1, 0)
 
 
-def test_invalid_custom_patrol_waypoints_are_ignored():
+def test_invalid_custom_patrol_waypoints_are_filtered_without_losing_configuration():
     guard = Actor(5, 5)
     grid = open_grid()
     grid[2][2] = 2
-    guard.patrol_route = [(2, 2), (8, 5)]
+    configured = [(2, 2), (8, 5)]
+    guard.patrol_route = list(configured)
 
-    decision = decide(guard, grid=grid)
+    route = _ensure_patrol_route(guard, grid, walkable, radius=3)
 
-    assert decision.state == "patrol"
-    assert guard.patrol_route == [(8, 5)]
-    assert decision.step is not None
+    assert route == [(8, 5)]
+    assert guard.patrol_route == configured
+
+    grid[2][2] = GRASS
+    restored_route = _ensure_patrol_route(guard, grid, walkable, radius=3)
+
+    assert restored_route == configured
+    assert guard.patrol_route == configured
 
 
 
