@@ -148,6 +148,27 @@ def test_unknown_command_returns_error_and_ack(game, session):
     assert messages[1] == {"t": "ack", "req_id": "req-7"}
 
 
+def test_interact_boolean_index_selects_first_nearby_entity(game, session, monkeypatch):
+    first = server_module.entities.Entity(
+        1, 1, "a", "First", 1, (0, 0), kind="animal",
+    )
+    second = server_module.entities.Entity(
+        2, 1, "b", "Second", 1, (0, 0), kind="animal",
+    )
+    selected = []
+    monkeypatch.setattr(game, "adjacent_entities", lambda _session: [first, second])
+    monkeypatch.setattr(
+        game, "send_entity_info",
+        lambda _session, target: selected.append(target),
+    )
+    player = session.player
+    session.level.grid[player.y][player.x] = server_module.GRASS
+
+    game.act_interact(session, {"index": True})
+
+    assert selected == [first]
+
+
 def test_chat_is_trimmed_and_limited_to_200_chars(game):
     writer = FakeWriter()
     session = game.join("ChatUser", writer, 10, 8)
