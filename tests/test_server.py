@@ -595,7 +595,7 @@ def test_craft_command_uses_generic_recipe_and_returns_request_result(game, sess
         for message in session.writer.messages
     )
     assert any(
-        message.get("t") == "ack" and message.get("req_id") == "craft-board-1"
+        message.get("t") == "state" and message.get("ack") == "craft-board-1"
         for message in session.writer.messages
     )
 
