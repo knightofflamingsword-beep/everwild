@@ -541,10 +541,10 @@ class Client:
                 if key == curses.KEY_RESIZE:
                     self.resize_viewport(*scr.getmaxyx())
                     continue
-                if (key in (ord('q'), 'q') and self.chat is None
+                if (key == ord('q') and self.chat is None
                         and not self.pending and self.aim_angle is None):
                     break
-                if key in (27, '\x1b') and self.pending:
+                if key == 27 and self.pending:
                     self.pending = None
                 elif key != -1 and self.state:
                     self.key(key, scr)
