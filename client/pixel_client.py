@@ -1108,15 +1108,15 @@ class PixelGame:
             "WASD/HJKL: ход · T: взаимодействие · F: прицел при наличии врага · "
             "V: радиус · I: рюкзак · C: ремесло · B: навыки · M: ферма"
         )
-        surface.blit(self.tiny_font.render(controls, True, MUTED), (18, hud_y + 68))
+        surface.blit(self.tiny_font.render(controls, True, MUTED), (18, hud_y + 82))
         controls2 = (
             "G/Z/N + направление: инструмент/посев/удобрение · P/E: зелье/мясо · "
             "Enter: чат · Esc/Space: меню · Tab: статистика/задания · Q: выход"
         )
-        surface.blit(self.tiny_font.render(controls2, True, MUTED), (18, hud_y + 88))
+        surface.blit(self.tiny_font.render(controls2, True, MUTED), (18, hud_y + 102))
         location = self._place_name(state)
         location_text = self.small_font.render(f"Локация: {location}", True, ACCENT)
-        surface.blit(location_text, (18, hud_y + 25))
+        surface.blit(location_text, (300, hud_y + 60))
 
         ping = getattr(self, "ping_ms", None)
         ping_label = "PING  —" if ping is None else f"PING  {ping} ms"
@@ -1130,7 +1130,7 @@ class PixelGame:
 
         for i, line in enumerate(self.logs[-2:]):
             surface.blit(self.tiny_font.render(line[:180], True, self._log_color(line)),
-                         (18, hud_y + 108 + i * 16))
+                         (18, hud_y + 120 + i * 16))
 
     def _direction(self, event):
         if event.key in DIRECTION_KEYS:
