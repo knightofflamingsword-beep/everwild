@@ -149,6 +149,8 @@ def test_tcp_two_players_receive_welcome_state_and_pong():
             assert state1["t"] == state2["t"] == "state"
             assert state1["me"]["name"] == "Alice"
             assert state2["me"]["name"] == "Bob"
+            assert state1["level"]["place_name"]
+            assert state2["level"]["place_name"]
             assert set(game.sessions) == {"Alice", "Bob"}
 
             w1.write(b'{"t":"ping"}\n')
