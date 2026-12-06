@@ -898,14 +898,20 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
     elif kind.startswith("crop_"):
         _draw_grass(image, variant)
         pygame.draw.ellipse(image, (48, 83, 47, 90), (3, 12, 10, 3))
-        pygame.draw.line(image, (71, 103, 49), (8, 14), (8, 7), 2)
-        pygame.draw.polygon(image, (72, 136, 63), [(8, 10), (3, 7), (4, 5), (8, 8)])
-        pygame.draw.polygon(image, (91, 158, 73), [(8, 8), (11, 3), (14, 4), (10, 9)])
-        pygame.draw.polygon(image, (115, 175, 77), [(7, 12), (3, 11), (4, 9), (8, 10)])
-        if kind == "crop_mature":
-            pygame.draw.ellipse(image, (226, 183, 73), (6, 2, 4, 5))
-            image.set_at((7, 3), (255, 220, 115))
-            image.set_at((10, 5), (167, 112, 49))
+        if kind == "crop_young":
+            pygame.draw.line(image, (71, 103, 49), (8, 14), (8, 10), 2)
+            pygame.draw.polygon(image, (91, 158, 73), [
+                (8, 12), (4, 9), (5, 7), (9, 10),
+            ])
+        else:
+            pygame.draw.line(image, (71, 103, 49), (8, 14), (8, 7), 2)
+            pygame.draw.polygon(image, (72, 136, 63), [(8, 10), (3, 7), (4, 5), (8, 8)])
+            pygame.draw.polygon(image, (91, 158, 73), [(8, 8), (11, 3), (14, 4), (10, 9)])
+            pygame.draw.polygon(image, (115, 175, 77), [(7, 12), (3, 11), (4, 9), (8, 10)])
+            if kind == "crop_mature":
+                pygame.draw.ellipse(image, (226, 183, 73), (6, 2, 4, 5))
+                image.set_at((7, 3), (255, 220, 115))
+                image.set_at((10, 5), (167, 112, 49))
     else:
         image.fill((83, 145, 75))
     animated_actor = (
