@@ -872,7 +872,8 @@ class PixelGame:
         return tile_labels.get(tile_id, "Местность"), "Клетка карты"
 
     def _draw_hover_tooltip(self, surface, state):
-        if (getattr(self, "ui", None) and self.ui.modal) or self.chat is not None:
+        if ((getattr(self, "ui", None) and (self.ui.modal or self.ui.side_panel))
+                or self.chat is not None):
             return
         hit = getattr(self, "_map_hit_test", None)
         mouse = getattr(self, "mouse_pos", None)
@@ -1302,6 +1303,7 @@ class PixelGame:
             "started_at": now,
             "duration": duration,
         }
+        self._play_sound("tool" if kind == "tool" else "attack")
 
     def _draw_held_equipment(self, surface, px, py, item_id, angle=45.0):
         """Draw the equipped 16x16 item sprite rotated toward the facing direction."""
@@ -1346,11 +1348,6 @@ class PixelGame:
 
         if animation is None:
             return
-        sound = {
-            "shoot": "attack", "melee": "attack", "tool": "tool",
-        }.get(animation.get("kind"))
-        if sound:
-            self._play_sound(sound)
         center = (px + TILE_SIZE // 2, py + TILE_SIZE // 2)
         radians = math.radians(float(animation.get("angle", angle)))
         dx, dy = math.cos(radians), math.sin(radians)
@@ -1451,9 +1448,6 @@ class PixelGame:
         if self.ui.modal:
             self.ui.handle_key(event)
             return
-        if event.key == pygame.K_ESCAPE and getattr(self.ui, "side_panel", None):
-            self.ui.side_panel = None
-            return
         if self.chat is not None:
             if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                 if self.chat.strip():
@@ -1463,6 +1457,10 @@ class PixelGame:
                 self._close_chat()
             elif event.key == pygame.K_BACKSPACE:
                 self.chat = self.chat[:-1]
+            return
+
+        if event.key == pygame.K_ESCAPE and getattr(self.ui, "side_panel", None):
+            self.ui.side_panel = None
             return
 
         key, char = event.key, event.unicode or ""
