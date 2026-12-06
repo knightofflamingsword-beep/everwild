@@ -178,7 +178,6 @@ def test_main_keyboard_direction_mapping_is_vim_only():
     ):
         event = SimpleNamespace(key=key, unicode=char)
         assert game._direction(event) is None
-        assert game._direction(event, include_diagonals=True) is None
 
     for char in "yubn":
         assert game._direction(SimpleNamespace(
@@ -186,24 +185,23 @@ def test_main_keyboard_direction_mapping_is_vim_only():
         )) is None
 
 
-def test_crafting_direction_accepts_physical_diagonals_in_both_layouts():
+def test_crafting_direction_accepts_only_cardinal_vim_keys():
     ui = PixelUI(SimpleNamespace(state={}))
     expected = {
-        "y": (-1, -1), "н": (-1, -1),
-        "u": (1, -1), "г": (1, -1),
-        "b": (-1, 1), "и": (-1, 1),
-        "n": (1, 1), "т": (1, 1),
+        "h": (-1, 0), "р": (-1, 0),
+        "j": (0, 1), "о": (0, 1),
+        "k": (0, -1), "л": (0, -1),
+        "l": (1, 0), "д": (1, 0),
     }
     for char, direction in expected.items():
         assert ui._direction(SimpleNamespace(
-            key=getattr(pygame, f"K_{char}", pygame.K_UNKNOWN),
-            unicode=char,
+            key=pygame.K_UNKNOWN, unicode=char,
         )) == direction
-    # SDL key symbols can follow the active layout; unicode must win over
-    # a conflicting Latin keycode (Russian Н may arrive with K_n).
-    assert ui._direction(SimpleNamespace(
-        key=pygame.K_n, unicode="н",
-    )) == (-1, -1)
+
+    for char in "yubnнгит":
+        assert ui._direction(SimpleNamespace(
+            key=pygame.K_UNKNOWN, unicode=char,
+        )) is None
 
 
 def test_pixel_q_does_not_exit_while_pending_direction_is_active():
@@ -269,16 +267,14 @@ def test_removed_p_and_e_shortcuts_are_inert_in_both_layouts():
     assert game.closed is False
 
 
-def test_pixel_pending_action_accepts_diagonal_keys_in_both_layouts():
-    for key, char, expected in (
-        (pygame.K_y, "y", (-1, -1)),
-        (pygame.K_n, "н", (-1, -1)),
-        (pygame.K_u, "г", (1, -1)),
-        (pygame.K_b, "и", (-1, 1)),
-        (pygame.K_n, "т", (1, 1)),
+def test_pixel_pending_action_rejects_diagonal_keys():
+    for key, char in (
+        (pygame.K_y, "y"), (pygame.K_u, "u"),
+        (pygame.K_b, "b"), (pygame.K_n, "n"),
+        (pygame.K_UNKNOWN, "н"), (pygame.K_UNKNOWN, "г"),
+        (pygame.K_UNKNOWN, "и"), (pygame.K_UNKNOWN, "т"),
     ):
         commands = []
-        animations = []
         game = object.__new__(PixelGame)
         game.ui = SimpleNamespace(modal=False, side_panel=None)
         game.chat = None
@@ -286,21 +282,11 @@ def test_pixel_pending_action_accepts_diagonal_keys_in_both_layouts():
         game.pending_action = "tool"
         game.state = {"me": {"tool": "pickaxe"}}
         game.net = SimpleNamespace(send=lambda **message: commands.append(message))
-        game._start_action_animation = lambda *args, **kwargs: animations.append(
-            (args, kwargs)
-        )
-
         game.handle_key(SimpleNamespace(
             type=pygame.KEYDOWN, key=key, unicode=char, mod=0,
         ))
-
-        assert commands == [{
-            "t": "tool", "dx": expected[0], "dy": expected[1],
-        }]
-        assert game.pending_action is None
-        assert animations
-
-
+        assert commands == []
+        assert game.pending_action == "tool"
 
 
 def test_pixel_livestock_shortcuts_use_f_and_c_in_russian_layout():
@@ -351,7 +337,8 @@ def test_pixel_hud_hints_are_generated_from_current_hotkey_table():
     assert "HJKL" in first
     assert "WASD" not in first + second
     assert "P/E" not in first + second
-    assert "HJKL/YUBN" in second
+    assert "HJKL" in second
+    assert "YUBN" not in first + second
     assert "Shift+F" in first
     assert "V:" not in first + second
     assert "Tab/1/2" in second
