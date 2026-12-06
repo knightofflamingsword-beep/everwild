@@ -1111,7 +1111,7 @@ class PixelGame:
         surface.blit(self.tiny_font.render(controls, True, MUTED), (18, hud_y + 68))
         controls2 = (
             "G/Z/N + направление: инструмент/посев/удобрение · P/E: зелье/мясо · "
-            "Enter: чат · .: ждать · Space: пауза недоступна на сервере · Q: выход"
+            "Enter: чат · Esc/Space: меню · Tab: статистика/задания · Q: выход"
         )
         surface.blit(self.tiny_font.render(controls2, True, MUTED), (18, hud_y + 88))
         location = self._place_name(state)
