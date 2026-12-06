@@ -163,7 +163,7 @@ def test_pixel_modal_shortcuts_follow_russian_layout_and_preserve_f_a_case():
     sent = []
     game = SimpleNamespace(
         state={},
-        send_action=lambda action, **payload: sent.append((action, payload)),
+        send_action=lambda command, **payload: sent.append((command, payload)),
     )
     ui = PixelUI(game)
     ui.open("livestock", cursor=2)
