@@ -364,11 +364,11 @@ class PixelUI:
 
     def _direction(self, event):
         char = getattr(event, "unicode", "") or ""
-        direction = direction_for_char(char, include_diagonals=True)
+        direction = direction_for_char(char)
         if direction is not None:
             return direction
         return direction_for_char(
-            pygame.key.name(event.key), include_diagonals=True,
+            pygame.key.name(event.key),
         )
 
     def _skill_action(self, index):
@@ -1097,7 +1097,7 @@ class PixelUI:
                              f"Установлено: {installed}"))
         self._draw_rows(surface, rows, left, top + 38, width, height - 100, row_h, modal)
         if modal.get("placing"):
-            self._text(surface, "Установка: HJKL · YUBN для диагонали · Esc отмена.",
+            self._text(surface, "Установка: HJKL · Esc отмена.",
                        left, top + height - 45, color=ACCENT)
 
     def _draw_skills(self, surface, modal, left, top, width, height, row_h, me):
