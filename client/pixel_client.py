@@ -1152,13 +1152,13 @@ class PixelGame:
             surface.blit(log_font.render(line[:180], True, self._log_color(line)),
                          (18, hud_y + 108 + i * 16))
 
-    def _direction(self, event, *, include_diagonals=False):
+    def _direction(self, event):
         char = getattr(event, "unicode", "") or ""
-        direction = direction_for_char(char, include_diagonals)
+        direction = direction_for_char(char)
         if direction is not None:
             return direction
         return direction_for_char(
-            pygame.key.name(event.key), include_diagonals,
+            pygame.key.name(event.key),
         )
 
     def _aim_rotation_step(self):
@@ -1502,7 +1502,7 @@ class PixelGame:
         key, char = normalize_pygame_event(event)
         lower = char.lower()
         direction = self._direction(
-            event, include_diagonals=self.pending_action is not None,
+            event,
         )
 
         if self.aim_angle is not None:
@@ -1637,7 +1637,7 @@ class PixelGame:
             prompt = self.font.render("> " + self.chat + "▏", True, TEXT)
             self.screen.blit(prompt, (16, h - 34))
         if self.pending_action:
-            hint = f"Выбери направление для {self.pending_action.upper()} · HJKL/YUBN · Esc отмена"
+            hint = f"Выбери направление для {self.pending_action.upper()} · HJKL · Esc отмена"
             rendered = self.small_font.render(hint, True, ACCENT)
             self.screen.blit(rendered, (18, 8))
         if self.aim_angle is not None:
