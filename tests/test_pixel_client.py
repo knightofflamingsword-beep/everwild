@@ -1357,3 +1357,138 @@ def test_draw_map_leaves_never_seen_tiles_as_map_background():
 
     assert surface.get_at((28 + 10, 22))[:3] == (35, 51, 40)
     assert (1, 0) not in game.seen
+
+
+def test_crop_sprite_key_selects_three_growth_stages():
+    assert PixelGame._crop_sprite_key({
+        "growth": 0, "limit": 90, "ready": False,
+    }) == "crop_young"
+    assert PixelGame._crop_sprite_key({
+        "growth": 40, "limit": 90, "ready": False,
+    }) == "crop_growing"
+    assert PixelGame._crop_sprite_key({
+        "growth": 90, "limit": 90, "ready": True,
+    }) == "crop_mature"
+
+
+def test_crop_growth_stages_use_three_distinct_pixel_art_sprites():
+    from pixel_assets import make_sprite
+
+    sprites = [
+        pygame.image.tostring(make_sprite(name), "RGBA")
+        for name in ("crop_young", "crop_growing", "crop_mature")
+    ]
+
+    assert len(set(sprites)) == 3
+
+
+def test_event_journal_uses_semantic_colors_and_sound_categories():
+    combat = "[БОЙ] Гоблин ударил тебя: -3"
+    loot = "Добыча: найдено 5 дерева"
+    quest = "Задание выполнено"
+
+    assert PixelGame._log_color(combat) != PixelGame._log_color(loot)
+    assert PixelGame._log_color(loot) != PixelGame._log_color(quest)
+    assert PixelGame._sound_kind_for_log(combat) == "combat"
+    assert PixelGame._sound_kind_for_log(loot) == "loot"
+    assert PixelGame._sound_kind_for_log(quest) == "quest"
+
+
+def test_place_name_prefers_server_value_and_falls_back_to_biome_or_depth():
+    assert PixelGame._place_name({
+        "level": {"name": "Мир", "place_name": "Деревня 2", "biome": 1},
+    }) == "Деревня 2"
+    assert PixelGame._place_name({
+        "level": {"name": "Мир", "biome": 1},
+    }) == "Лес · Мир"
+    assert PixelGame._place_name({
+        "level": {"name": "Пещера", "depth": 2, "dungeon": True},
+    }) == "Пещера · глубина 2"
+
+
+def test_pong_records_round_trip_latency():
+    game = object.__new__(PixelGame)
+    game._ping_sent_at = 10.0
+
+    assert game._accept_pong(now=10.042) == 42
+    assert game.ping_ms == 42
+    assert game._ping_sent_at is None
+    assert game._accept_pong(now=10.100) is None
+
+
+def test_hover_tooltip_reports_entity_name_health_and_attitude():
+    state = {
+        "me": {"x": 0, "y": 0, "name": "Игрок"},
+        "entities": [{
+            "x": 2, "y": 1, "name": "Гоблин",
+            "hp": 4, "maxhp": 10, "att": "hostile",
+        }],
+        "crops": [],
+        "level": {"structures": []},
+        "view": {"x0": 0, "y0": 0, "rows": ["aaa", "aaa"]},
+    }
+
+    assert PixelGame._hover_tooltip_data(state, 2, 1) == (
+        "Гоблин", "HP 4/10 · Враждебное",
+    )
+
+
+def test_player_health_bar_draws_a_compact_ratio_indicator():
+    surface = pygame.Surface((40, 40), pygame.SRCALPHA)
+
+    PixelGame._draw_player_health_bar(
+        surface, 0, 0, {"hp": 50, "maxhp": 100},
+    )
+
+    assert surface.get_at((6, 2))[:3] == (220, 166, 70)
+    assert surface.get_at((18, 2))[:3] != (220, 166, 70)
+
+
+def test_targeting_state_does_not_treat_remembered_tiles_as_visible():
+    game = object.__new__(PixelGame)
+    state = {
+        "level": {"w": 3, "h": 1},
+        "view": {"x0": 0, "y0": 0, "rows": ["aB "]},
+        "me": {"x": 0, "y": 0, "weapon": "sword"},
+        "entities": [],
+    }
+
+    targeting = game._build_targeting_state(state)
+
+    assert targeting["current"].visible == {(0, 0)}
+
+
+def test_pixel_ui_side_panels_switch_between_stats_and_quests():
+    game = SimpleNamespace(
+        state={"me": {}}, name="Tester",
+        sound_enabled=True, fullscreen=False, closed=False,
+    )
+    ui = PixelUI(game)
+
+    assert ui.toggle_side_panel() == "stats"
+    assert ui.toggle_side_panel("quests") == "quests"
+    assert ui.toggle_side_panel("quests") is None
+
+
+def test_pause_menu_supports_keyboard_close_and_sound_toggle(monkeypatch):
+    game = SimpleNamespace(
+        state={"me": {}}, name="Tester",
+        sound_enabled=True, fullscreen=False, closed=False,
+    )
+    game._toggle_sound = lambda: setattr(
+        game, "sound_enabled", not game.sound_enabled,
+    ) or game.sound_enabled
+    ui = PixelUI(game)
+    ui.notify = lambda _message: None
+
+    ui.open_pause()
+    assert ui.modal["kind"] == "pause"
+
+    ui._pause_action("sound")
+    assert game.sound_enabled is False
+
+    event = SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0,
+    )
+    assert ui.handle_key(event) is True
+    assert ui.modal is None
