@@ -89,6 +89,7 @@ class PixelUI:
         self.toast = ""
         self.toast_until = 0.0
         self.hitboxes: list[tuple[pygame.Rect, str, object]] = []
+        self.side_panel: str | None = None
 
     @property
     def modal(self):
@@ -151,6 +152,35 @@ class PixelUI:
                 self.push("entity", entity={}, info=packet)
         elif kind == "shop":
             self.push("shop", offers=packet.get("items", []))
+
+    def toggle_side_panel(self, tab=None):
+        """Show statistics or quests without blocking movement."""
+        if tab not in (None, "stats", "quests"):
+            raise ValueError("Неизвестная боковая панель")
+        if tab is None:
+            self.side_panel = None if self.side_panel else "stats"
+        elif self.side_panel == tab:
+            self.side_panel = None
+        else:
+            self.side_panel = tab
+        return self.side_panel
+
+    def open_pause(self):
+        """Open a local pause/settings overlay; the shared server keeps running."""
+        self.side_panel = None
+        self.open("pause", cursor=0)
+
+    def _pause_action(self, action):
+        if action == "resume":
+            self.close()
+        elif action == "sound":
+            enabled = self.game._toggle_sound()
+            self.notify("Звуки включены." if enabled else "Звуки выключены.")
+        elif action == "fullscreen":
+            fullscreen = self.game.toggle_fullscreen()
+            self.notify("Полноэкранный режим." if fullscreen else "Оконный режим.")
+        elif action == "quit":
+            self.game.closed = True
 
     def open_inventory(self):
         self.open("inventory", inventory_category="all")
@@ -398,8 +428,15 @@ class PixelUI:
             return False
         for rect, action, payload in reversed(self.hitboxes):
             if rect.collidepoint(event.pos):
-                if action == "row":
-                    self.modal["cursor"] = int(payload)
+                if action == "side_tab":
+                    self.side_panel = str(payload)
+                elif action == "side_close":
+                    self.side_panel = None
+                elif action == "pause_action":
+                    self._pause_action(str(payload))
+                elif action == "row":
+                    if self.modal:
+                        self.modal["cursor"] = int(payload)
                 elif action == "tab":
                     self.modal["tab"] = payload
                     self.modal["placing"] = False
@@ -501,6 +538,17 @@ class PixelUI:
         kind = modal["kind"]
         key, char = event.key, event.unicode or ""
         lower = char.lower()
+        if kind == "pause":
+            actions = ("resume", "sound", "fullscreen", "quit")
+            if key == pygame.K_ESCAPE:
+                self.close()
+            elif key in (pygame.K_UP, pygame.K_w, pygame.K_k):
+                modal["cursor"] = (modal.get("cursor", 0) - 1) % len(actions)
+            elif key in (pygame.K_DOWN, pygame.K_s, pygame.K_j):
+                modal["cursor"] = (modal.get("cursor", 0) + 1) % len(actions)
+            elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                self._pause_action(actions[modal.get("cursor", 0) % len(actions)])
+            return True
         close_shortcuts = {
             "inventory": {"i"},
             "crafting": {"c"},
@@ -710,6 +758,9 @@ class PixelUI:
 
     def draw(self, surface):
         if not self.modal:
+            self.hitboxes = []
+            if self.side_panel:
+                self._draw_side_panel(surface)
             if self.toast and pygame.time.get_ticks() / 1000.0 < self.toast_until:
                 rendered = self.game.small_font.render(self.toast, True, TEXT)
                 rect = rendered.get_rect(midbottom=(surface.get_width() // 2,
@@ -722,6 +773,7 @@ class PixelUI:
         modal = self.modal
         kind = modal["kind"]
         titles = {
+            "pause": "Пауза и настройки",
             "inventory": "Рюкзак", "crafting": "Ремесло",
             "skills": "Книга навыков", "livestock": "Ферма",
             "interaction": "Взаимодействие", "dialogue": "Разговор",
@@ -736,7 +788,9 @@ class PixelUI:
         me = (self.game.state or {}).get("me", {})
         counts = _stack_map(me)
 
-        if kind == "inventory":
+        if kind == "pause":
+            self._draw_pause(surface, modal, left, top, width, height)
+        elif kind == "inventory":
             self._draw_inventory(surface, modal, left, top, width, height, row_h, me, counts)
         elif kind == "crafting":
             self._draw_crafting(surface, modal, left, top, width, height, row_h, counts)
@@ -759,13 +813,120 @@ class PixelUI:
         elif kind == "village":
             self._draw_village(surface, modal, left, top, width, height)
         footer = (
+            "Сетевой мир продолжает обновляться · Esc: вернуться"
+            if kind == "pause" else
             "Enter: действие    H/L или ←/→: категория    ↑/↓: выбор    Esc: назад"
-            if kind == "inventory"
-            else "Enter: действие    Esc: назад    ↑/↓: выбор"
+            if kind == "inventory" else
+            "Enter: действие    Esc: назад    ↑/↓: выбор"
         )
         self._text(surface, modal.get("message") or self.toast or footer,
                    left, rect.bottom - 32, color=WARN if modal.get("message") else MUTED,
                    max_width=width)
+
+    def _pause_items(self):
+        return (
+            ("Продолжить", "resume"),
+            (f"Звуки: {'Вкл.' if self.game.sound_enabled else 'Выкл.'}", "sound"),
+            (f"Экран: {'Полный' if self.game.fullscreen else 'Оконный'}", "fullscreen"),
+            ("Выйти из игры", "quit"),
+        )
+
+    def _draw_pause(self, surface, modal, left, top, width, height):
+        items = self._pause_items()
+        row_h = 54
+        cursor = modal.get("cursor", 0) % len(items)
+        modal["cursor"] = cursor
+        for index, (label, action) in enumerate(items):
+            rect = pygame.Rect(left, top + index * row_h, width, row_h - 7)
+            self._button(
+                surface, label, rect, "pause_action", action,
+                color=(119, 83, 43) if index == cursor else PANEL_ALT,
+            )
+        self._text(
+            surface,
+            "Управление и время мира продолжаются на сервере, пока открыто это меню.",
+            left, min(top + len(items) * row_h + 10, top + height - 24),
+            color=WARN, max_width=width,
+        )
+
+    def _draw_side_panel(self, surface):
+        state = self.game.state or {}
+        me = state.get("me", {})
+        tab = self.side_panel or "stats"
+        width = min(330, max(250, surface.get_width() // 3))
+        height = min(380, max(220, surface.get_height() - 100))
+        rect = pygame.Rect(
+            max(12, surface.get_width() - width - 16), 64, width, height,
+        )
+        pygame.draw.rect(surface, (17, 24, 21), rect, border_radius=10)
+        pygame.draw.rect(surface, BORDER, rect, 2, border_radius=10)
+        self._text(
+            surface, "Статистика" if tab == "stats" else "Задания",
+            rect.x + 16, rect.y + 12, color=ACCENT, font=self.game.font,
+        )
+        self._button(
+            surface, "×", pygame.Rect(rect.right - 34, rect.y + 9, 24, 24),
+            "side_close",
+        )
+        tab_y = rect.y + 44
+        tab_w = (rect.width - 42) // 2
+        self._button(
+            surface, "Статистика",
+            pygame.Rect(rect.x + 14, tab_y, tab_w, 30),
+            "side_tab", "stats",
+            color=(119, 83, 43) if tab == "stats" else PANEL_ALT,
+        )
+        self._button(
+            surface, "Задания",
+            pygame.Rect(rect.x + 20 + tab_w, tab_y, tab_w, 30),
+            "side_tab", "quests",
+            color=(119, 83, 43) if tab == "quests" else PANEL_ALT,
+        )
+        x, y = rect.x + 16, tab_y + 46
+        gap = 27
+        if tab == "stats":
+            inventory_count = sum(
+                max(0, int(row[1])) for row in me.get("inventory", [])
+                if isinstance(row, (list, tuple)) and len(row) == 2
+            )
+            rows = (
+                f"Персонаж: {me.get('name', self.game.name)}",
+                f"Уровень: {me.get('level', 1)}",
+                f"Здоровье: {me.get('hp', 0)}/{me.get('maxhp', 1)}",
+                f"Опыт: {me.get('xp', 0)}/{me.get('xp_next', 0)}",
+                f"Убийства: {me.get('kills', 0)}",
+                f"Золото: {me.get('gold', 0)}",
+                f"Предметов в рюкзаке: {inventory_count}",
+            )
+        else:
+            quest = me.get("quest") or {}
+            story = me.get("story_quest") or {}
+            rows = []
+            if quest:
+                progress = min(
+                    int(quest.get("progress", 0)),
+                    max(0, int(quest.get("target", 0))),
+                )
+                rows.extend((
+                    "Активное задание",
+                    str(quest.get("text") or quest.get("id") or "Задание"),
+                    f"Прогресс: {progress}/{quest.get('target', 0)}",
+                ))
+            elif story:
+                rows.extend((
+                    "Сюжетное задание",
+                    str(story.get("text") or story.get("stage") or "Продолжить сюжет"),
+                ))
+            else:
+                rows.append("Активных заданий нет.")
+            completed = (
+                len(me.get("quests_done", []))
+                + len(me.get("story_quests_done", []))
+            )
+            rows.extend(("", f"Выполнено заданий: {completed}"))
+        for line in rows:
+            self._text(surface, line, x, y, color=TEXT, max_width=rect.width - 32)
+            y += gap
 
     def _draw_rows(self, surface, rows, left, top, width, height, row_h, modal):
         max_rows = max(1, height // row_h)
