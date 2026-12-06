@@ -47,8 +47,8 @@ GAME_DIR = _find_game_dir()
 sys.path.insert(0, GAME_DIR)
 
 import config
-from config import (GLYPH, GRASS, OPAQUE, RNG, SIGHT, STAIRS_DOWN, STAIRS_UP,
-                    WALKABLE)
+from config import (BIOME_NAME, GLYPH, GRASS, OPAQUE, RNG, SIGHT,
+                    STAIRS_DOWN, STAIRS_UP, WALKABLE)
 from data import (CRAFTING_STATIONS, CROP_SEED_TO_ID, CROPS, ITEMS, QUESTS,
                   RECIPES, SKILLS)
 from crafting import craft_recipe, place_station
@@ -479,6 +479,21 @@ class GameServer:
                    'level': o.player.level}
                   for o in self.players_on(lvl)
                   if o is not s and (o.player.x, o.player.y) in vis]
+        biome = lvl.biomes[p.y][p.x] if lvl.biomes else None
+        settlement = next((
+            village for village in getattr(lvl, "settlements", ())
+            if (village.bounds[0] <= p.x <= village.bounds[2]
+                and village.bounds[1] <= p.y <= village.bounds[3])
+        ), None)
+        if lvl.is_dungeon:
+            place_name = f"{lvl.name} · глубина {lvl.depth}"
+        elif settlement is not None:
+            place_name = settlement.name
+        elif isinstance(biome, int) and 0 <= biome < len(BIOME_NAME):
+            place_name = BIOME_NAME[biome]
+        else:
+            place_name = lvl.name
+
         quest = None
         if p.quest in QUESTS:
             sync_quest_progress(p)
@@ -495,8 +510,9 @@ class GameServer:
             'day': {'number': self.shared['day_number'],
                     'tick': self.shared['day_tick'],
                     'phase': self.shared['day_phase']},
-            'level': {'name': lvl.name, 'depth': lvl.depth,
-                      'dungeon': lvl.is_dungeon, 'w': lvl.w, 'h': lvl.h,
+            'level': {'name': lvl.name, 'place_name': place_name,
+                      'depth': lvl.depth, 'dungeon': lvl.is_dungeon,
+                      'w': lvl.w, 'h': lvl.h,
                       'view_radius': lvl.view_radius,
                       'biome': (lvl.biomes[p.y][p.x] if lvl.biomes else 0),
                       'villages': [list(v) for v in lvl.villages],
