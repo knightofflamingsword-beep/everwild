@@ -166,7 +166,7 @@ def test_pixel_modal_shortcuts_follow_russian_layout_and_preserve_f_a_case():
         send_action=lambda action, **payload: sent.append((action, payload)),
     )
     ui = PixelUI(game)
-    ui.modal = {"kind": "livestock", "cursor": 2}
+    ui.open("livestock", cursor=2)
 
     ui._handle_modal_key(SimpleNamespace(
         type=pygame.KEYDOWN, key=pygame.K_f, unicode="а", mod=0,
@@ -187,7 +187,7 @@ def test_pixel_modal_shortcuts_follow_russian_layout_and_preserve_f_a_case():
 
 def test_pixel_modal_close_shortcut_works_in_russian_layout():
     ui = PixelUI(SimpleNamespace(state={}, send_action=lambda *_args, **_kwargs: None))
-    ui.modal = {"kind": "inventory", "cursor": 0}
+    ui.open_inventory()
 
     ui._handle_modal_key(SimpleNamespace(
         type=pygame.KEYDOWN, key=pygame.K_i, unicode="ш", mod=0,
