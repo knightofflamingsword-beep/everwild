@@ -15,13 +15,9 @@ MOVE_DIRECTIONS = {
     "h": (-1, 0),
     "l": (1, 0),
 }
-DIAGONAL_DIRECTIONS = {
-    "y": (-1, -1), "u": (1, -1),
-    "b": (-1, 1), "n": (1, 1),
-}
 HOTKEYS = {
     "move": "HJKL",
-    "action_directions": "HJKL/YUBN",
+    "action_directions": "HJKL",
     "interact": "T",
     "wait": ".",
     "respawn": "R",
@@ -61,15 +57,11 @@ def normalize_pygame_event(event):
     return key, char
 
 
-def direction_for_char(char, include_diagonals=False):
-    """Resolve a physical movement character using the shared key tables."""
+def direction_for_char(char):
+    """Resolve one of the four Vim movement keys using physical layout."""
     if not isinstance(char, str) or len(char) != 1:
         return None
-    char = normalize_char(char).lower()
-    direction = MOVE_DIRECTIONS.get(char)
-    if direction is not None or not include_diagonals:
-        return direction
-    return DIAGONAL_DIRECTIONS.get(char)
+    return MOVE_DIRECTIONS.get(normalize_char(char).lower())
 
 
 def pygame_hud_controls():
