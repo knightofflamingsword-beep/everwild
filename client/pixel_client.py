@@ -8,6 +8,7 @@ remain authoritative on the existing server.
 from __future__ import annotations
 
 import argparse
+from array import array
 import json
 import math
 import queue
@@ -21,7 +22,7 @@ from types import SimpleNamespace
 import pygame
 
 from pixel_assets import entity_sprite_key, make_sprite
-from pixel_ui import ITEMS, PixelUI
+from pixel_ui import CROPS, ITEMS, PixelUI
 
 # Reuse the same client-side combat geometry as the original curses renderer.
 # These helpers only calculate a local preview; the server remains authoritative.
@@ -145,6 +146,13 @@ class PixelGame:
         self.seen: set[tuple[int, int]] = set()
         self._seen_tiles: dict[tuple[int, int], int] = {}
         self._seen_level_key: tuple[str, int, int, int] | None = None
+        self._map_hit_test = None
+        self.mouse_pos = None
+        self._ping_sent_at = None
+        self.ping_ms: int | None = None
+        self.sound_enabled = True
+        self._audio_ready = False
+        self.sounds = {}
         self.facing_angle = 45.0
         self.action_animation = None
         self._held_sprite_cache = {}
@@ -160,9 +168,132 @@ class PixelGame:
         self.net.send(t=kind, req_id=request_id, **payload)
         return request_id
 
+    @staticmethod
+    def _sound_kind_for_log(value):
+        """Classify important journal messages for short optional sound cues."""
+        line = str(value).lower()
+        if "[бой]" in line or "тебя: -" in line or "погибаешь" in line:
+            return "combat"
+        if "добыча" in line or "сундук" in line or "получено:" in line:
+            return "loot"
+        if "задание" in line or "новый уровень" in line or "квест" in line:
+            return "quest"
+        if any(word in line for word in (
+            "урожай собран", "посадил", "срубаешь дерево", "киркой",
+            "перекапываешь", "удобрил", "поливаешь", "продукция готова",
+        )):
+            return "work"
+        return None
+
+    @staticmethod
+    def _log_color(value):
+        """Map journal categories to the same semantic colors as curses."""
+        line = str(value).lower()
+        if "[бой]" in line or "тебя: -" in line or "погибаешь" in line:
+            return (235, 103, 89)
+        if "новый уровень" in line or "победил" in line or "король" in line:
+            return (112, 194, 213)
+        if "добыча" in line or "сундук" in line or "ты крепнешь" in line:
+            return (133, 200, 119)
+        if "задание" in line or "квест" in line:
+            return (112, 194, 213)
+        if any(word in line for word in (
+            "ты бьёшь", "оглушён", "киркой", "срубаешь дерево",
+            "перекапываешь", "посадил", "урожай собран", "созрела",
+            "поливаешь", "удобрил", "накормлено", "продукция готова",
+        )):
+            return (241, 190, 91)
+        return TEXT
+
+    @staticmethod
+    def _crop_sprite_key(crop):
+        """Choose one of three crop silhouettes from authoritative growth data."""
+        growth = max(0, int(crop.get("growth", 0)))
+        limit = max(1, int(crop.get("limit", 1)))
+        if crop.get("ready") or growth >= limit:
+            return "crop_mature"
+        if growth < max(1, limit // 3):
+            return "crop_young"
+        return "crop_growing"
+
+    @staticmethod
+    def _place_name(state):
+        """Prefer the server's descriptive place name, with safe legacy fallbacks."""
+        level = state.get("level", {})
+        explicit = state.get("place_name") or level.get("place_name")
+        if explicit:
+            return str(explicit)
+        name = str(level.get("name") or "Неизвестная местность")
+        depth = int(level.get("depth", 0))
+        if level.get("dungeon"):
+            return f"{name} · глубина {depth}"
+        biome_names = {0: "Поля", 1: "Лес", 2: "Горы"}
+        biome_name = biome_names.get(level.get("biome"))
+        return f"{biome_name} · {name}" if biome_name else name
+
     def add_log(self, value):
-        self.logs.append(str(value))
+        line = str(value)
+        self.logs.append(line)
         self.logs = self.logs[-8:]
+        sound_kind = self._sound_kind_for_log(line)
+        if sound_kind:
+            self._play_sound(sound_kind)
+
+    def _setup_audio(self):
+        """Create small procedural sound cues; continue silently if audio is unavailable."""
+        try:
+            if pygame.mixer.get_init() is None:
+                pygame.mixer.init(frequency=22050, size=-16, channels=1)
+            mixer_info = pygame.mixer.get_init()
+            if not mixer_info:
+                return
+            sample_rate = int(mixer_info[0])
+            tones = {
+                "combat": (150, 0.10),
+                "loot": (740, 0.12),
+                "quest": (560, 0.18),
+                "work": (320, 0.07),
+                "attack": (230, 0.08),
+                "tool": (390, 0.09),
+            }
+            for name, (frequency, duration) in tones.items():
+                count = max(1, int(sample_rate * duration))
+                samples = array("h")
+                for index in range(count):
+                    progress = index / count
+                    envelope = min(1.0, progress * 14.0) * (1.0 - progress) ** 1.6
+                    sample = int(7500 * envelope * math.sin(
+                        2.0 * math.pi * frequency * index / sample_rate
+                    ))
+                    samples.append(sample)
+                self.sounds[name] = pygame.mixer.Sound(buffer=samples.tobytes())
+            self._audio_ready = True
+        except (pygame.error, OSError):
+            self.sounds = {}
+            self._audio_ready = False
+
+    def _play_sound(self, name):
+        if not getattr(self, "sound_enabled", False) or not getattr(self, "_audio_ready", False):
+            return
+        sound = getattr(self, "sounds", {}).get(name)
+        if sound is not None:
+            try:
+                sound.play()
+            except pygame.error:
+                pass
+
+    def _toggle_sound(self):
+        self.sound_enabled = not getattr(self, "sound_enabled", True)
+        return self.sound_enabled
+
+    def _accept_pong(self, now=None):
+        sent_at = getattr(self, "_ping_sent_at", None)
+        if sent_at is None:
+            return None
+        now = time.monotonic() if now is None else float(now)
+        self.ping_ms = max(0, round((now - sent_at) * 1000))
+        self._ping_sent_at = None
+        return self.ping_ms
 
     def pump(self):
         while True:
@@ -191,6 +322,8 @@ class PixelGame:
                 for line in packet.get("lines") or []:
                     self.add_log(line)
                     self.ui.notify(line)
+            elif kind == "pong":
+                self._accept_pong()
             elif kind == "ack":
                 attack = getattr(self, "auto_attack", None)
                 if (attack is not None
@@ -214,9 +347,14 @@ class PixelGame:
             elif kind == "_closed":
                 self.closed = True
         now = time.monotonic()
-        if now - self.net.last_ping >= 30.0:
+        if (getattr(self, "_ping_sent_at", None) is not None
+                and now - self._ping_sent_at > 10.0):
+            self._ping_sent_at = None
+        if (getattr(self, "_ping_sent_at", None) is None
+                and now - self.net.last_ping >= 5.0):
             self.net.send(t="ping")
             self.net.last_ping = now
+            self._ping_sent_at = now
         self.ui.update_entity_index()
 
     @staticmethod
@@ -395,6 +533,11 @@ class PixelGame:
         offset_x = base_offset_x + x0 * TILE_SIZE - camera_x
         offset_y = base_offset_y + y0 * TILE_SIZE - camera_y
         viewport = pygame.Rect(base_offset_x, base_offset_y, map_w, map_h)
+        self._map_hit_test = {
+            "x0": x0, "y0": y0, "view_w": view_w, "view_h": view_h,
+            "offset_x": offset_x, "offset_y": offset_y,
+            "viewport": viewport, "status": current_status,
+        }
         previous_clip = surface.get_clip()
 
         surface.fill(MAP_BG)
@@ -503,7 +646,7 @@ class PixelGame:
         for crop in state.get("crops", []):
             cx, cy = int(crop["x"]), int(crop["y"])
             px, py = self._cell_screen_pos(cx, cy, x0, y0, offset_x, offset_y)
-            key = "crop_mature" if crop.get("ready") else "crop_growing"
+            key = self._crop_sprite_key(crop)
             surface.blit(self._sprite(key), (px, py))
 
         for structure in level.get("structures", []):
@@ -551,6 +694,7 @@ class PixelGame:
             px, py = self._cell_screen_pos(player_x, player_y, x0, y0, offset_x, offset_y)
             frame = self._movement_frame(("player", "local"), player_x, player_y)
             surface.blit(self._sprite("player", frame), (px, py))
+            self._draw_player_health_bar(surface, px, py, me)
 
         phase = (state.get("day") or {}).get("phase", "day")
         if phase in ("dusk", "night", "dawn"):
@@ -624,7 +768,7 @@ class PixelGame:
             for entity in state.get("entities", [])
         ]
         visible = {
-            (x, y) for x, y, _tile, is_visible in cells if is_visible
+            (x, y) for x, y, _tile, status in cells if status == "visible"
         }
         level = SimpleNamespace(
             grid=grid, entities=entities, visible=visible,
@@ -655,6 +799,105 @@ class PixelGame:
             and int(entity.get("y", -1)) == int(target.y)
         )
         return boss or hp < maxhp or selected
+
+    @staticmethod
+    def _draw_player_health_bar(surface, px, py, me):
+        """Draw a compact HP bar at the top edge of the local player tile."""
+        hp = max(0, int(me.get("hp", 0)))
+        maxhp = max(1, int(me.get("maxhp", 1)))
+        ratio = min(1.0, hp / maxhp)
+        width, height = TILE_SIZE - 8, 4
+        bar = pygame.Rect(px + 4, py + 1, width, height)
+        pygame.draw.rect(surface, (18, 23, 24), bar)
+        inner = bar.inflate(-2, -2)
+        fill = inner.copy()
+        fill.width = round(inner.width * ratio)
+        color = (
+            (204, 75, 66) if ratio <= 0.30
+            else (220, 166, 70) if ratio <= 0.60
+            else (112, 190, 95)
+        )
+        if fill.width > 0:
+            pygame.draw.rect(surface, color, fill)
+        pygame.draw.rect(surface, (235, 221, 183), bar, 1)
+
+    @staticmethod
+    def _hover_tooltip_data(state, wx, wy):
+        """Describe only entities and objects present in the current snapshot."""
+        me = state.get("me", {})
+        if (int(me.get("x", -1)), int(me.get("y", -1))) == (wx, wy):
+            return (
+                str(me.get("name", "Вы")),
+                f"HP {me.get('hp', 0)}/{me.get('maxhp', 1)}",
+            )
+        for entity in state.get("entities", []):
+            if (int(entity.get("x", -1)), int(entity.get("y", -1))) == (wx, wy):
+                detail = f"HP {entity.get('hp', 0)}/{entity.get('maxhp', 1)}"
+                if entity.get("att") == "hostile":
+                    detail += " · Враждебное"
+                return str(entity.get("name") or "Существо"), detail
+        for crop in state.get("crops", []):
+            if (int(crop.get("x", -1)), int(crop.get("y", -1))) == (wx, wy):
+                stage = PixelGame._crop_sprite_key(crop)
+                stage_names = {
+                    "crop_young": "Молодой росток",
+                    "crop_growing": "Растение растёт",
+                    "crop_mature": "Урожай созрел",
+                }
+                crop_id = str(crop.get("crop", ""))
+                crop_name = CROPS.get(crop_id, {}).get("name", crop_id or "Растение")
+                return crop_name, stage_names[stage]
+        level = state.get("level", {})
+        for structure in level.get("structures", []):
+            if (int(structure.get("x", -1)), int(structure.get("y", -1))) == (wx, wy):
+                return (
+                    str(structure.get("name") or structure.get("type") or "Постройка"),
+                    "Производственная станция",
+                )
+        cells = {
+            (x, y): tile for x, y, tile, _status
+            in PixelGame._map_data(state)[1]
+        }
+        tile_id = cells.get((wx, wy))
+        tile_labels = {
+            0: "Трава", 1: "Дерево", 2: "Скальная порода",
+            3: "Пещера", 4: "Вода", 5: "Стена дома",
+            6: "Дверь", 7: "Тропинка", 8: "Пол",
+            9: "Лестница вниз", 10: "Лестница вверх",
+            11: "Земля", 12: "Вспаханная почва",
+            13: "Ограда", 14: "Ворота",
+        }
+        if tile_id is None:
+            return None
+        return tile_labels.get(tile_id, "Местность"), "Клетка карты"
+
+    def _draw_hover_tooltip(self, surface, state):
+        if (getattr(self, "ui", None) and self.ui.modal) or self.chat is not None:
+            return
+        hit = getattr(self, "_map_hit_test", None)
+        mouse = getattr(self, "mouse_pos", None)
+        if not hit or mouse is None or not hit["viewport"].collidepoint(mouse):
+            return
+        wx = int(math.floor((mouse[0] - hit["offset_x"]) / TILE_SIZE))
+        wy = int(math.floor((mouse[1] - hit["offset_y"]) / TILE_SIZE))
+        status = hit["status"].get((wx, wy))
+        if status is None:
+            return
+        content = self._hover_tooltip_data(state, wx, wy)
+        if content is None:
+            return
+        title, detail = content
+        title_surface = self.small_font.render(title[:48], True, TEXT)
+        detail_surface = self.tiny_font.render(detail[:64], True, MUTED)
+        width = max(title_surface.get_width(), detail_surface.get_width()) + 20
+        height = title_surface.get_height() + detail_surface.get_height() + 14
+        left = min(max(8, mouse[0] + 16), surface.get_width() - width - 8)
+        top = min(max(8, mouse[1] + 18), surface.get_height() - height - 8)
+        rect = pygame.Rect(left, top, width, height)
+        pygame.draw.rect(surface, (24, 30, 27), rect, border_radius=6)
+        pygame.draw.rect(surface, (164, 129, 79), rect, 1, border_radius=6)
+        surface.blit(title_surface, (left + 10, top + 5))
+        surface.blit(detail_surface, (left + 10, top + 5 + title_surface.get_height()))
 
     def _draw_entity_health_bars(
         self, surface, state, x0, y0, offset_x, offset_y,
@@ -870,8 +1113,22 @@ class PixelGame:
             "Enter: чат · .: ждать · Space: пауза недоступна на сервере · Q: выход"
         )
         surface.blit(self.tiny_font.render(controls2, True, MUTED), (18, hud_y + 88))
+        location = self._place_name(state)
+        location_text = self.small_font.render(f"Локация: {location}", True, ACCENT)
+        surface.blit(location_text, (18, hud_y + 25))
+
+        ping = getattr(self, "ping_ms", None)
+        ping_label = "PING  —" if ping is None else f"PING  {ping} ms"
+        ping_color = (
+            MUTED if ping is None else
+            (133, 200, 119) if ping < 120 else
+            (241, 190, 91) if ping < 250 else (235, 103, 89)
+        )
+        ping_text = self.small_font.render(ping_label, True, ping_color)
+        surface.blit(ping_text, ping_text.get_rect(topright=(w - 20, hud_y + 12)))
+
         for i, line in enumerate(self.logs[-2:]):
-            surface.blit(self.tiny_font.render(line[:180], True, TEXT),
+            surface.blit(self.tiny_font.render(line[:180], True, self._log_color(line)),
                          (18, hud_y + 108 + i * 16))
 
     def _direction(self, event):
@@ -1089,6 +1346,11 @@ class PixelGame:
 
         if animation is None:
             return
+        sound = {
+            "shoot": "attack", "melee": "attack", "tool": "tool",
+        }.get(animation.get("kind"))
+        if sound:
+            self._play_sound(sound)
         center = (px + TILE_SIZE // 2, py + TILE_SIZE // 2)
         radians = math.radians(float(animation.get("angle", angle)))
         dx, dy = math.cos(radians), math.sin(radians)
@@ -1189,6 +1451,9 @@ class PixelGame:
         if self.ui.modal:
             self.ui.handle_key(event)
             return
+        if event.key == pygame.K_ESCAPE and getattr(self.ui, "side_panel", None):
+            self.ui.side_panel = None
+            return
         if self.chat is not None:
             if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                 if self.chat.strip():
@@ -1270,12 +1535,26 @@ class PixelGame:
             self.pending_action = "farm"
         elif lower == "n":
             self.pending_action = "fertilize"
-        elif key == pygame.K_SPACE:
-            self.ui.notify("В сетевой игре паузу может устанавливать только сервер.")
+        elif key == pygame.K_TAB:
+            self.ui.toggle_side_panel()
+        elif key == pygame.K_1:
+            self.ui.toggle_side_panel("stats")
+        elif key == pygame.K_2:
+            self.ui.toggle_side_panel("quests")
+        elif key in (pygame.K_ESCAPE, pygame.K_SPACE):
+            self.ui.open_pause()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             self._open_chat()
         elif key == pygame.K_q:
             self.closed = True
+
+    def toggle_fullscreen(self):
+        """Switch display mode without changing server simulation state."""
+        self.fullscreen = not self.fullscreen
+        if self.screen is not None:
+            self._set_display_mode()
+            self.resize_viewport(*self.screen.get_size())
+        return self.fullscreen
 
     def resize_viewport(self, width: int, height: int):
         """Keep the server's transmitted tile window sized to the Pygame viewport."""
@@ -1310,6 +1589,7 @@ class PixelGame:
                                  (30, 76 + i * 24))
         else:
             map_bottom = self.draw_map(self.screen, self.state)
+            self._draw_hover_tooltip(self.screen, self.state)
             self.draw_hud(self.screen, map_bottom, self.state)
         if self.chat is not None:
             h = self.screen.get_height()
@@ -1331,6 +1611,7 @@ class PixelGame:
         self.font = pygame.font.Font(None, 28)
         self.small_font = pygame.font.Font(None, 21)
         self.tiny_font = pygame.font.Font(None, 17)
+        self._setup_audio()
         self._set_display_mode()
         pygame.display.set_caption("Everwild — Pixel Client")
         clock = pygame.time.Clock()
@@ -1346,6 +1627,8 @@ class PixelGame:
                         # fullscreen display back into a decorated window.
                         self._set_display_mode(event.size)
                         self.resize_viewport(*self.screen.get_size())
+                    elif event.type == pygame.MOUSEMOTION:
+                        self.mouse_pos = event.pos
                     elif event.type == pygame.MOUSEBUTTONDOWN or event.type == pygame.MOUSEWHEEL:
                         self.ui.handle_mouse(event)
                     elif event.type == pygame.TEXTINPUT and self.chat is not None:
